@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Push-to-talk 可行性測試</title>
+<style>
+  body{font-family:system-ui;margin:0;padding:16px;-webkit-text-size-adjust:100%}
+  #btn{width:160px;height:160px;border-radius:50%;border:none;background:#d64545;color:#fff;
+       font-size:18px;margin:24px auto;display:block;touch-action:none;user-select:none;
+       -webkit-user-select:none;-webkit-touch-callout:none}
+  #btn.rec{background:#2a9d5c;transform:scale(1.05)}
+  #log{font:12px/1.6 ui-monospace,monospace;white-space:pre-wrap;background:#f4f4f2;padding:10px;border-radius:8px}
+  audio{width:100%;margin:8px 0}
+</style>
+
+<h3>Push-to-talk 測試</h3>
+<button id="btn">按住說話</button>
+<div id="clips"></div>
+<div id="log"></div>
+
+<script>
+const log = (...a) => document.getElementById('log').textContent += a.join(' ') + '\n';
+let stream, rec, chunks, t0;
+
+log('UA:', navigator.userAgent.slice(0, 80));
+log('secureContext:', window.isSecureContext);
+log('MediaRecorder:', typeof MediaRecorder);
+['audio/webm', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/aac'].forEach(t =>
+  log('  supports', t, ':', MediaRecorder.isTypeSupported?.(t)));
+
+document.addEventListener('visibilitychange', () =>
+  log('>>> visibility:', document.visibilityState, rec?.state ?? '-'));
+
+const btn = document.getElementById('btn');
+
+async function start(e) {
+  e.preventDefault();
+  try {
+    if (!stream) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      log('✓ 取得麥克風權限');
+    }
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', ''].find(t => !t || MediaRecorder.isTypeSupported(t));
+    chunks = [];
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+    rec.ondataavailable = ev => chunks.push(ev.data);
+    rec.onstop = () => {
+      const blob = new Blob(chunks, { type: rec.mimeType });
+      const ms = Date.now() - t0;
+      log(`✓ 錄到 ${(ms/1000).toFixed(1)}s / ${(blob.size/1024).toFixed(1)}KB / ${rec.mimeType}`);
+      const a = document.createElement('audio');
+      a.controls = true; a.src = URL.createObjectURL(blob);
+      document.getElementById('clips').prepend(a);
+    };
+    rec.start();
+    t0 = Date.now();
+    btn.classList.add('rec'); btn.textContent = '錄音中…';
+    navigator.vibrate?.(30);
+  } catch (err) { log('✗ 錯誤:', err.name, err.message); }
+}
+
+function stop(e) {
+  e.preventDefault();
+  if (rec?.state === 'recording') rec.stop();
+  btn.classList.remove('rec'); btn.textContent = '按住說話';
+  navigator.vibrate?.([20, 40, 20]);
+}
+
+btn.addEventListener('pointerdown', start);
+btn.addEventListener('pointerup', stop);
+btn.addEventListener('pointercancel', e => { log('⚠ pointercancel（手指滑出或被中斷）'); stop(e); });
+btn.addEventListener('contextmenu', e => e.preventDefault());
+</script>
